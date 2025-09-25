@@ -1,0 +1,289 @@
+<script type="text/javascript">
+        var gk_isXlsx = false;
+        var gk_xlsxFileLookup = {};
+        var gk_fileData = {};
+        function filledCell(cell) {
+          return cell !== '' && cell != null;
+        }
+        function loadFileData(filename) {
+        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+            try {
+                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert sheet to JSON to filter blank rows
+                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+                // Filter out blank rows (rows where all cells are empty, null, or undefined)
+                var filteredData = jsonData.filter(row => row.some(filledCell));
+
+                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+                var headerRowIndex = filteredData.findIndex((row, index) =>
+                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+                );
+                // Fallback
+                if (headerRowIndex === -1 || headerRowIndex > 25) {
+                  headerRowIndex = 0;
+                }
+
+                // Convert filtered JSON back to CSV
+                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+                return csv;
+            } catch (e) {
+                console.error(e);
+                return "";
+            }
+        }
+        return gk_fileData[filename] || "";
+        }
+        </script><!DOCTYPE html>
+<html lang="pt">
+<head>
+    <meta charset="UTF-8">
+    <title>TC Bank - Monopoly</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: white; color: black; }
+        .logo { width: 200px; height: 150px; margin: 0 auto 20px; display: block; }
+        input, select, button { margin: 5px; padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
+        button { background: #f0f0f0; cursor: pointer; }
+        button:hover { background: #e0e0e0; }
+        ul { list-style: none; padding: 0; }
+        li { padding: 5px; margin: 2px 0; }
+        .positive { color: green; }
+        .negative { color: red; }
+        .balance { font-size: 1.2em; font-weight: bold; }
+        #dashboard { max-width: 400px; margin: 0 auto; }
+        .hidden { display: none; }
+        #loggedPlayers { margin-top: 10px; }
+        .error { color: red; font-size: 14px; }
+        .version { font-size: 12px; text-align: center; color: #666; }
+    </style>
+</head>
+<body>
+    <svg class="logo" viewBox="0 0 200 150" xmlns="http://www.w3.org/2000/svg">
+        <rect x="50" y="80" width="100" height="50" fill="brown" rx="10"/>
+        <circle cx="100" cy="60" r="20" fill="tan"/>
+        <line x1="80" y1="90" x2="60" y2="110" stroke="black" stroke-width="2"/>
+        <line x1="120" y1="90" x2="140" y2="110" stroke="black" stroke-width="2"/>
+        <line x1="70" y1="80" x2="50" y2="70" stroke="black" stroke-width="2"/>
+        <line x1="130" y1="80" x2="150" y2="70" stroke="black" stroke-width="2"/>
+        <rect x="40" y="50" width="120" height="30" fill="gray"/>
+        <circle cx="30" cy="40" r="10" fill="blue"/>
+        <line x1="30" y1="50" x2="30" y2="70" stroke="blue" stroke-width="3"/>
+        <line x1="20" y1="60" x2="10" y2="80" stroke="blue" stroke-width="2"/>
+        <line x1="40" y1="60" x2="50" y2="80" stroke="blue" stroke-width="2"/>
+        <line x1="25" y1="70" x2="15" y2 "90" stroke="blue" stroke-width="2"/>
+        <line x1="35" y1="70" x2="45" y2="90" stroke="blue" stroke-width="2"/>
+        <text x="100" y="140" font-size="20" text-anchor="middle" fill="black">TC Bank</text>
+    </svg>
+    <div id="login">
+        <h1>TC Bank - Monopoly</h1>
+        <label>Escolha seu slot (1-10):</label>
+        <select id="playerSlot">
+            <option value="1">Jogador 1</option>
+            <option value="2">Jogador 2</option>
+            <option value="3">Jogador 3</option>
+            <option value="4">Jogador 4</option>
+            <option value="5">Jogador 5</option>
+            <option value="6">Jogador 6</option>
+            <option value="7">Jogador 7</option>
+            <option value="8">Jogador 8</option>
+            <option value="9">Jogador 9</option>
+            <option value="10">Jogador 10</option>
+        </select>
+        <input id="playerName" placeholder="Seu nome">
+        <button onclick="setName()">Definir Nome</button>
+        <p>Ou entre como <button onclick="loginAdmin()">TC Bank (Admin)</button></p>
+        <div id="adminPanel" class="hidden">
+            <h3>Jogadores Logados:</h3>
+            <ul id="loggedPlayers"></ul>
+        </div>
+        <p id="errorMsg" class="error"></p>
+    </div>
+    <div id="dashboard" class="hidden">
+        <h2>Olá, <span id="userName"></span> (Slot <span id="slot"></span>)</h2>
+        <p class="balance">Saldo: TC$ <span id="balance">0</span></p>
+        <button onclick="updateData()">Atualizar</button>
+        <h3>Últimas Operações:</h3>
+        <ul id="operations"></ul>
+        <h3>Transferência:</h3>
+        <select id="recipient"></select>
+        <input id="amount" type="number" min="1" placeholder="Valor">
+        <label><input type="checkbox" id="toAll"> Para todos (exceto admin)</label>
+        <button onclick="transfer()">Transferir</button>
+        <div id="clearDiv" class="hidden"><button onclick="clearGame()">Limpar Partida (Admin)</button></div>
+    </div>
+    <p class="version">Versão 1 em 24 de set. de 2025, 21:57</p>
+
+    <script>
+        const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzF2IyRxdfPjy5VkR1VtK79lPijdUjB8nA2ww28-zpCtWs8hpiwzBErw_yz4JZC0TwH9Q/exec';
+        let currentUser = '';
+        let currentSlot = '';
+
+        async function fetchData() {
+            try {
+                console.log('Tentando fetch de:', SCRIPT_URL);
+                const response = await fetch(SCRIPT_URL);
+                if (!response.ok) {
+                    throw new Error(`Erro na resposta do servidor: ${response.status} - ${response.statusText}`);
+                }
+                const data = await response.json();
+                console.log('Fetch bem-sucedido:', data);
+                return data;
+            } catch (error) {
+                console.error('Fetch error:', error.message);
+                document.getElementById('errorMsg').textContent = `Erro: Falha ao conectar ao servidor. Verifique a URL ou rede. Detalhes: ${error.message}`;
+                return null;
+            }
+        }
+
+        async function postData(action, params) {
+            try {
+                console.log('Tentando post para:', SCRIPT_URL, 'com ação:', action, 'parâmetros:', params);
+                const formData = new FormData();
+                Object.keys(params).forEach(key => formData.append(key, params[key]));
+                formData.append('action', action);
+                const response = await fetch(SCRIPT_URL, { method: 'POST', body: formData });
+                if (!response.ok) {
+                    throw new Error(`Erro na requisição POST: ${response.status} - ${response.statusText}`);
+                }
+                const data = await response.json();
+                console.log('Post bem-sucedido:', data);
+                return data;
+            } catch (error) {
+                console.error('Post error:', error.message);
+                document.getElementById('errorMsg').textContent = `Erro: Falha ao processar a ação. Verifique a URL ou permissões. Detalhes: ${error.message}`;
+                return { success: false };
+            }
+        }
+
+        window.setName = async () => {
+            const slot = document.getElementById('playerSlot').value;
+            const name = document.getElementById('playerName').value.trim();
+            if (!name) return alert('Digite seu nome');
+            const res = await postData('updateName', { playerNum: slot, name });
+            if (res.success) {
+                currentUser = name;
+                currentSlot = slot;
+                document.getElementById('login').classList.add('hidden');
+                document.getElementById('dashboard').classList.remove('hidden');
+                document.getElementById('userName').textContent = name;
+                document.getElementById('slot').textContent = slot;
+                updateData();
+            }
+        };
+
+        window.loginAdmin = async () => {
+            currentUser = 'TC Bank';
+            document.getElementById('login').classList.add('hidden');
+            document.getElementById('dashboard').classList.remove('hidden');
+            document.getElementById('userName').textContent = 'TC Bank';
+            document.getElementById('clearDiv').classList.remove('hidden');
+            document.getElementById('adminPanel').classList.remove('hidden');
+            updateData();
+            const data = await fetchData();
+            if (data) {
+                const loggedList = document.getElementById('loggedPlayers');
+                loggedList.innerHTML = '';
+                data.players.forEach(p => {
+                    if (p.name) {
+                        const li = document.createElement('li');
+                        li.textContent = p.name;
+                        loggedList.appendChild(li);
+                    }
+                });
+            }
+        };
+
+        window.updateData = async () => {
+            const data = await fetchData();
+            if (!data) return;
+            const slotNum = parseInt(currentSlot);
+            const player = data.players.find(p => p.number === slotNum);
+            document.getElementById('balance').textContent = (player ? player.balance : 0).toLocaleString('pt-BR');
+
+            const select = document.getElementById('recipient');
+            select.innerHTML = '';
+            if (currentUser === 'TC Bank') {
+                data.players.forEach(p => {
+                    if (p.name) { // Só adiciona jogadores logados
+                        const opt = document.createElement('option');
+                        opt.value = p.name;
+                        opt.text = p.name;
+                        select.add(opt);
+                    }
+                });
+            } else {
+                const optAdmin = document.createElement('option');
+                optAdmin.value = 'TC Bank';
+                optAdmin.text = 'TC Bank';
+                select.add(optAdmin);
+                data.players.forEach(p => {
+                    if (p.name && p.number !== slotNum) {
+                        const opt = document.createElement('option');
+                        opt.value = p.name;
+                        opt.text = p.name;
+                        select.add(opt);
+                    }
+                });
+            }
+
+            const opsList = document.getElementById('operations');
+            opsList.innerHTML = '';
+            const playerOps = data.operations.filter(op => op[6] === currentUser).slice(-10).reverse();
+            playerOps.forEach(op => {
+                const li = document.createElement('li');
+                li.textContent = `${op[0]}: ${op[2]} → ${op[3]} ${op[4]} ${op[5] === '+' ? '+' : '-'} ${op[4]}`;
+                li.className = op[5] === '+' ? 'positive' : 'negative';
+                opsList.appendChild(li);
+            });
+
+            if (currentUser === 'TC Bank') {
+                const loggedList = document.getElementById('loggedPlayers');
+                loggedList.innerHTML = '';
+                data.players.forEach(p => {
+                    if (p.name) {
+                        const li = document.createElement('li');
+                        li.textContent = p.name;
+                        loggedList.appendChild(li);
+                    }
+                });
+            }
+        };
+
+        window.transfer = async () => {
+            const to = document.getElementById('recipient').value;
+            const amount = document.getElementById('amount').value;
+            const toAll = document.getElementById('toAll').checked;
+            if (!amount || parseInt(amount) <= 0) return alert('Valor inválido');
+            if (currentUser === 'TC Bank' && !toAll && !document.getElementById('recipient').options.length) {
+                return alert('Nenhum jogador logado para transferência');
+            }
+            const res = await postData('transfer', { from: currentUser, to, amount, isToAll: toAll });
+            if (res.success) {
+                document.getElementById('amount').value = '';
+                document.getElementById('toAll').checked = false;
+                updateData();
+                alert('Transferência ok!');
+            }
+        };
+
+        window.clearGame = async () => {
+            if (confirm('Limpar tudo?')) {
+                const res = await postData('clear', { user: 'TC Bank' });
+                if (res.success) {
+                    updateData();
+                    alert('Partida reiniciada!');
+                }
+            }
+        };
+
+        for (let i = 1; i <= 10; i++) {
+            const opt = document.createElement('option');
+            opt.value = i;
+            opt.text = `Jogador ${i}`;
+            document.getElementById('playerSlot').add(opt);
+        }
+        updateData();
+    </script>
